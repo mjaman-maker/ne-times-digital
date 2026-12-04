@@ -1,8 +1,7 @@
 node_modules
 dist
-.output
-.vinxi
-pnpm-lock.yaml
+functions/lib
+functions/node_modules
+.firebase
 package-lock.json
-bun.lock
-routeTree.gen.ts
+functions/package-lock.json

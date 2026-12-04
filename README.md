@@ -1,145 +1,74 @@
-# NE Times Digital - Vite + React
+# NE Time Digital
 
-A fast, clean, mobile-first news website for Assam and Northeast India, built with **Vite** and **React**.
+News website and newsroom CMS for Assam and Northeast India.
+Live at **https://ne-time-digital.web.app** · CMS at **/cms**.
 
-## 🚀 Quick Start
+- **Website:** Vite + React 19 + TypeScript + Tailwind CSS v4, served by Firebase Hosting.
+- **Data:** Cloud Firestore (`asia-south1`), images in Cloud Storage, sign-in with Firebase Authentication.
+- **Server code:** Cloud Functions in [`functions/`](functions/) (search indexing, scheduled publishing,
+  newsletter signup, contact form, team roles, link previews, sitemaps and RSS).
 
-### Prerequisites
+## Project layout
 
-- Node.js 16+ (npm comes with Node.js)
+| Path | What it is |
+|---|---|
+| `src/routes/` | Reader pages (home, story, category, search, …) |
+| `src/routes/cms/` | The CMS, loaded only when someone opens `/cms` |
+| `src/lib/data/` | All Firestore reads and writes |
+| `functions/src/` | Cloud Functions |
+| `firestore.rules`, `storage.rules` | Security rules (who may read and write what) |
+| `tests/rules/` | Tests that prove the security rules |
+| `scripts/` | Seed data and the local seeding script |
 
-### Installation
+## Working locally
+
+Needs Node 22+, Java 21+ (for the emulators) and the Firebase CLI (`npm i -g firebase-tools`).
 
 ```bash
 npm install
-```
+npm install --prefix functions
 
-### Development
-
-```bash
+# Fast front-end development against the real project (read-only use)
 npm run dev
+
+# Full local copy: Auth, Firestore, Storage, Functions and Hosting emulators
+npm run build:emulators     # builds the site to talk to the emulators
+npm run emulators           # http://127.0.0.1:5000, emulator UI on :4000
+node scripts/seed-emulator.mjs   # in a second terminal: sample stories and test accounts
 ```
 
-The app will open automatically at `http://localhost:5173` in your browser with hot module replacement (HMR).
+The seed script creates `admin@example.com` and `reader@example.com` (password `password123`) in the
+**emulator only**. It refuses to talk to the real project.
 
-### Build for Production
+## Checks
 
 ```bash
-npm run build
+npm run lint
+npm run typecheck
+npm test                 # web unit tests
+npm run test:functions   # Cloud Functions unit tests
+npm run test:rules       # security rules, runs inside the emulators
 ```
 
-The optimized build output goes to the `dist/` directory.
+## Deploying
 
-### Preview Production Build
+Pushing to `main` runs the checks and deploys the **website** (Hosting) through GitHub Actions.
+Pull requests get a temporary preview URL.
+
+Rules, indexes and functions are deployed by hand from a machine logged in to the Firebase CLI:
 
 ```bash
-npm run preview
+firebase deploy --only firestore:indexes        # first, when indexes change
+firebase deploy --only functions
+firebase deploy --only firestore:rules,storage
 ```
 
-## 📁 Project Structure
+## Roles
 
-```
-src/
-├── main.tsx              # React app entry point
-├── App.tsx               # Root component
-├── styles.css            # Global Tailwind CSS
-├── components/
-│   ├── news/             # News-specific components
-│   │   ├── Header.tsx
-│   │   ├── Hero.tsx
-│   │   ├── SectionRow.tsx
-│   │   ├── VideoStrip.tsx
-│   │   ├── Opinion.tsx
-│   │   ├── Footer.tsx
-│   │   └── BreakingTicker.tsx
-│   └── ui/               # shadcn/ui components
-├── hooks/                # Custom React hooks
-├── lib/                  # Utility functions
-├── routes/
-│   └── index.tsx         # Home page
-├── assets/               # Images and static assets
-└── public/               # Static files
-```
+Staff roles are Firebase Auth custom claims, not documents, so nobody can grant themselves access.
 
-## 🛠️ Tech Stack
+- **Admin:** everything, including Team, Categories and Settings.
+- **Editor:** write, publish and schedule stories, manage videos and pages, moderate comments, read the inbox.
 
-- **Vite** - Lightning-fast build tool and dev server
-- **React 19** - Modern UI library
-- **TypeScript** - Type-safe JavaScript
-- **Tailwind CSS** - Utility-first CSS framework
-- **shadcn/ui** - Beautifully designed components
-- **React Hook Form** - Efficient form state management
-- **Zod** - TypeScript-first schema validation
-
-## 📦 Available Scripts
-
-| Command           | Description               |
-| ----------------- | ------------------------- |
-| `npm run dev`     | Start development server  |
-| `npm run build`   | Build for production      |
-| `npm run preview` | Preview production build  |
-| `npm run lint`    | Run ESLint                |
-| `npm run format`  | Format code with Prettier |
-
-## 🎨 Styling
-
-This project uses **Tailwind CSS** for styling with a custom configuration. All UI components use Tailwind classes for a consistent, responsive design.
-
-## 📱 Features
-
-- ✅ Mobile-first, responsive design
-- ✅ Fast, optimized build with Vite
-- ✅ Dark mode support
-- ✅ Accessible UI components (shadcn/ui)
-- ✅ Type-safe React with TypeScript
-- ✅ Clean, modular component architecture
-
-## 🔧 Configuration Files
-
-- `vite.config.ts` - Vite configuration with React and Tailwind plugins
-- `tsconfig.json` - TypeScript configuration
-- `tailwind.config.ts` - Tailwind CSS configuration (if present)
-- `eslint.config.js` - ESLint rules
-- `.prettierrc` - Prettier formatting rules
-
-## 📄 Environment Variables
-
-Create a `.env.local` file in the project root for local environment variables:
-
-```env
-VITE_API_URL=https://api.example.com
-```
-
-Note: Variables must be prefixed with `VITE_` to be exposed to the client.
-
-## 🚀 Deployment
-
-### Static Hosting (GitHub Pages, Netlify, Vercel, etc.)
-
-The `dist/` folder is ready to deploy:
-
-```bash
-npm run build
-# Deploy the contents of the dist/ folder
-```
-
-### Example: Deploy to Netlify
-
-1. Connect your repository to Netlify
-2. Set build command to `npm run build`
-3. Set publish directory to `dist`
-
-## 📝 Notes
-
-- This is a **client-side only** React application
-- All routing is currently handled within a single page (static content)
-- For multi-page routing, consider adding React Router: `npm install react-router-dom`
-- For server-side rendering, consider upgrading to a framework like Next.js
-
-## 📞 Support
-
-For issues or questions, check the [Vite docs](https://vitejs.dev/) or [React docs](https://react.dev/).
-
----
-
-**Built with Vite ⚡ and React ⚛️**
+To add someone: they sign in once at `/cms/login`, then an admin adds their email under **CMS → Team**.
+A new role takes effect when they reload the CMS.

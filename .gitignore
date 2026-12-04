@@ -35,3 +35,12 @@ dist-ssr
 # Build / deploy artifacts
 .firebase
 *.tsbuildinfo
+
+# Emulators
+firestore-debug.log
+storage-debug.log
+ui-debug.log
+database-debug.log
+pubsub-debug.log
+firebase-debug.log
+functions/lib
