@@ -1,0 +1,148 @@
+rules_version = '2';
+
+// Roles live in custom auth claims ({ role: "admin" | "editor" }), set only by the
+// setStaffRole Cloud Function. Nothing a browser writes can grant a role.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function role() {
+      return signedIn() ? request.auth.token.get('role', '') : '';
+    }
+    function isStaff() {
+      return role() in ['admin', 'editor'];
+    }
+    function isAdmin() {
+      return role() == 'admin';
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function changedKeys() {
+      return incoming().diff(resource.data).affectedKeys();
+    }
+    function isShortString(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // ---------- Stories ----------
+    function validStory() {
+      let d = incoming();
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 300
+        && d.slug is string && d.slug.matches('^[a-z0-9]+(-[a-z0-9]+)*$') && d.slug.size() <= 120
+        && d.status in ['draft', 'scheduled', 'published']
+        && d.type in ['news', 'opinion']
+        && d.category is string
+        && d.content is string && d.content.size() < 900000
+        && d.tags is list && d.tags.size() <= 20
+        && d.featured is bool && d.breaking is bool
+        && d.views is int;
+    }
+
+    match /stories/{storyId} {
+      allow read: if resource.data.status == 'published' || isStaff();
+      allow create: if isStaff() && validStory();
+      allow update: if (isStaff() && validStory())
+        // Readers may only bump the view counter of a published story by exactly one.
+        || (resource.data.status == 'published'
+            && changedKeys().hasOnly(['views'])
+            && incoming().views == resource.data.get('views', 0) + 1);
+      allow delete: if isStaff();
+    }
+
+    // ---------- Reference content ----------
+    match /categories/{slug} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /authors/{uid} {
+      allow read: if true;
+      allow write: if isAdmin() || (isStaff() && request.auth.uid == uid);
+    }
+
+    match /videos/{videoId} {
+      allow read: if resource.data.status == 'published' || isStaff();
+      allow write: if isStaff();
+    }
+
+    match /pages/{slug} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /staff/{uid} {
+      allow read: if isStaff();
+      allow write: if false; // managed by the setStaffRole function
+    }
+
+    // ---------- Reader comments ----------
+    match /comments/{commentId} {
+      allow read: if resource.data.status == 'visible'
+        || isStaff()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['storyId', 'storySlug', 'storyTitle', 'uid', 'name',
+                                      'photoURL', 'text', 'status', 'reportCount', 'createdAt'])
+        && incoming().keys().hasAll(['storyId', 'uid', 'name', 'text', 'status', 'reportCount',
+                                     'createdAt'])
+        && incoming().uid == request.auth.uid
+        && incoming().text is string
+        && incoming().text.size() >= 1 && incoming().text.size() <= 2000
+        && isShortString(incoming().name, 100)
+        && isShortString(incoming().get('photoURL', ''), 500)
+        && isShortString(incoming().get('storySlug', ''), 200)
+        && isShortString(incoming().get('storyTitle', ''), 300)
+        && incoming().status == 'visible'
+        && incoming().reportCount == 0
+        && incoming().createdAt == request.time
+        && incoming().storyId is string
+        && get(/databases/$(database)/documents/stories/$(incoming().storyId)).data.status == 'published';
+
+      allow update: if (isStaff() && changedKeys().hasOnly(['status'])
+                        && incoming().status in ['visible', 'hidden'])
+        // A reader report: +1, only together with creating their (unique) report doc.
+        || (signedIn()
+            && changedKeys().hasOnly(['reportCount'])
+            && incoming().reportCount == resource.data.reportCount + 1
+            && !exists(/databases/$(database)/documents/reports/$(commentId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/reports/$(commentId + '_' + request.auth.uid)));
+
+      allow delete: if isStaff() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    match /reports/{reportId} {
+      allow read, delete: if isStaff();
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['commentId', 'uid', 'createdAt'])
+        && incoming().uid == request.auth.uid
+        && reportId == incoming().commentId + '_' + request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+
+    // ---------- Written only by Cloud Functions ----------
+    match /subscribers/{id} {
+      allow read, delete: if isStaff();
+      allow create, update: if false;
+    }
+
+    match /messages/{id} {
+      allow read, delete: if isStaff();
+      allow update: if isStaff() && changedKeys().hasOnly(['read']) && incoming().read is bool;
+      allow create: if false;
+    }
+
+    // Everything else (rateLimits, legacy users, …) is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
