@@ -1,49 +1,51 @@
-import { useEffect, useState } from "react";
 import { Hero } from "@/components/news/Hero";
-import { SectionRow } from "@/components/news/SectionRow";
-import { VideoStrip } from "@/components/news/VideoStrip";
 import { Opinion } from "@/components/news/Opinion";
-import { getTopStories, getAssamStories, getNortheastStories, getIndiaStories } from "@/lib/api";
-import type { Story } from "@/data/mock";
+import { CategorySection, SectionRow } from "@/components/news/SectionRow";
+import { VideoStrip } from "@/components/news/VideoStrip";
+import { EmptyState, ErrorState, PageLoader, useSeo } from "@/components/ui";
+import { useSite } from "@/contexts/SiteContext";
+import { publishedVideos } from "@/lib/data/content";
+import { featuredStories, latestStories, storiesByType, trendingStories } from "@/lib/data/stories";
+import { useAsync } from "@/lib/useAsync";
 
 export function Home() {
-  const [topStories, setTopStories] = useState<Story[]>([]);
-  const [assam, setAssam] = useState<Story[]>([]);
-  const [northeast, setNortheast] = useState<Story[]>([]);
-  const [india, setIndia] = useState<Story[]>([]);
-  const [loading, setLoading] = useState(true);
+  useSeo({ path: "/" });
+  const { categories } = useSite();
+  const top = useAsync("home:top", async () => {
+    const [featured, latest] = await Promise.all([featuredStories(4), latestStories(12)]);
+    return { featured, latest: latest.items };
+  });
+  const videos = useAsync("home:videos", () => publishedVideos(4));
+  const opinions = useAsync("home:opinion", async () => (await storiesByType("opinion", 3)).items);
+  const trending = useAsync("home:trending", () => trendingStories(6));
 
-  useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      const [top, a, ne, ind] = await Promise.all([
-        getTopStories(),
-        getAssamStories(),
-        getNortheastStories(),
-        getIndiaStories()
-      ]);
-      setTopStories(top);
-      setAssam(a);
-      setNortheast(ne);
-      setIndia(ind);
-      setLoading(false);
-    }
-    loadData();
-  }, []);
+  if (top.loading) return <PageLoader label="Loading the latest news…" />;
+  if (top.error) return <ErrorState onRetry={top.reload} />;
 
-  if (loading) {
-    return <div className="flex-1 flex items-center justify-center min-h-[50vh]">Loading stories...</div>;
+  const { featured, latest } = top.data!;
+  if (latest.length === 0) {
+    return <EmptyState>No stories have been published yet. Please check back soon.</EmptyState>;
   }
+
+  // Hero: newest featured story leads; the rest fill from featured, then latest.
+  const lead = featured[0] ?? latest[0];
+  const pool = [...featured.slice(1), ...latest].filter((s) => s.id !== lead.id);
+  const side = pool.filter((s, i) => pool.findIndex((x) => x.id === s.id) === i).slice(0, 3);
+  const shown = new Set([lead.id, ...side.map((s) => s.id)]);
+  const topRow = latest.filter((s) => !shown.has(s.id)).slice(0, 4);
+  topRow.forEach((s) => shown.add(s.id));
 
   return (
     <>
-      <Hero />
-      <SectionRow id="top-stories" title="Top Stories" accent stories={topStories} />
-      <SectionRow id="assam" title="Assam" stories={assam} />
-      <SectionRow id="northeast" title="Northeast" stories={northeast} />
-      <SectionRow id="india" title="India & Politics" stories={india} />
-      <VideoStrip />
-      <Opinion />
+      <Hero lead={lead} side={side} />
+      <SectionRow title="Top Stories" href="/latest" accent stories={topRow} />
+      {categories
+        .filter((c) => c.onHome)
+        .map((c) => (
+          <CategorySection key={c.id} slug={c.id} name={c.name} exclude={shown} />
+        ))}
+      <VideoStrip videos={videos.data ?? []} />
+      <Opinion opinions={opinions.data ?? []} trending={trending.data ?? []} />
     </>
   );
 }

@@ -1,164 +1,211 @@
-import { useState } from "react";
-import { useNavigate, Navigate } from "react-router-dom";
-import { signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { auth, db, googleProvider } from "@/lib/firebase";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+import { Loader2 } from "lucide-react";
+import { useSeo } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
-import { FirebaseError } from "firebase/app";
+import { friendlyError } from "@/lib/errors";
+import { auth } from "@/lib/firebase";
+import { SITE } from "@/lib/site";
+import { btnPrimary, btnSecondary, inputCls } from "./kit";
 
 export function CmsLogin() {
+  useSeo({ title: "CMS sign in", noindex: true });
+  const { user, isStaff, loading, signInWithGoogle, refreshRole, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from || "/cms";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const navigate = useNavigate();
-  const { user, isAdmin, loading } = useAuth();
+  const [notice, setNotice] = useState("");
 
-  // If already logged in and admin, go to dashboard
-  if (!loading && user && isAdmin) {
-    return <Navigate to="/cms/dashboard" replace />;
-  }
+  useEffect(() => {
+    if (!loading && user && isStaff) navigate(from, { replace: true });
+  }, [loading, user, isStaff, from, navigate]);
 
-  const checkAndCreateUserDoc = async (uid: string) => {
-    const userDocRef = doc(db, "users", uid);
-    const userDoc = await getDoc(userDocRef);
-    if (!userDoc.exists()) {
-      // Create a default user document with role "user"
-      // The site owner must manually change this to "admin" in Firebase Console
-      await setDoc(userDocRef, {
-        role: "user",
-        createdAt: new Date().toISOString(),
-      });
-      setError("Account created. Please ask the administrator to grant you admin rights.");
-      return false;
-    }
-    if (userDoc.data().role !== "admin") {
-      setError("You do not have admin permissions.");
-      return false;
-    }
-    return true;
+  const afterSignIn = async () => {
+    const role = await refreshRole();
+    if (role) navigate(from, { replace: true });
   };
 
-  const handleEmailLogin = async (e: React.FormEvent) => {
+  const emailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    setBusy(true);
     setError("");
     try {
-      const result = await signInWithEmailAndPassword(auth, email, password);
-      const isAdminCheck = await checkAndCreateUserDoc(result.user.uid);
-      if (isAdminCheck) {
-        navigate("/cms/dashboard");
-      }
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await afterSignIn();
     } catch (err) {
-      if (err instanceof FirebaseError) {
-        setError(err.message);
-      } else {
-        setError("An error occurred during login.");
-      }
+      setError(friendlyError(err));
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setIsLoading(true);
+  const googleLogin = async () => {
+    setBusy(true);
     setError("");
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const isAdminCheck = await checkAndCreateUserDoc(result.user.uid);
-      if (isAdminCheck) {
-        navigate("/cms/dashboard");
-      }
+      await signInWithGoogle();
+      await afterSignIn();
     } catch (err) {
-      if (err instanceof FirebaseError) {
-        setError(err.message);
-      } else {
-        setError("An error occurred during login.");
-      }
+      setError(friendlyError(err));
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
+
+  const resetPassword = async () => {
+    setError("");
+    if (!email.trim()) {
+      setError("Enter your email above first, then click “Forgot password”.");
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch {
+      // Don't reveal whether the account exists.
+    }
+    setNotice(`If an account exists for ${email.trim()}, a reset link is on its way.`);
+  };
+
+  const signedInWithoutAccess = !loading && user && !isStaff;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30">
+    <div className="min-h-screen flex items-center justify-center bg-muted/30 px-4">
       <div className="max-w-md w-full bg-card border border-border rounded-lg shadow-sm p-8">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-black text-navy dark:text-foreground">NE Times CMS</h1>
-          <p className="text-muted-foreground mt-2">Sign in to manage news articles</p>
-        </div>
-
-        {error && (
-          <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-md mb-6">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleEmailLogin} className="space-y-4 mb-6">
-          <div>
-            <label className="block text-sm font-medium mb-1">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-background border border-border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-breaking"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-background border border-border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-breaking"
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-navy text-white hover:bg-navy-deep font-medium py-2 rounded-md transition-colors disabled:opacity-70"
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center h-11 w-11 bg-navy text-white font-black text-lg rounded-sm"
           >
-            {isLoading ? "Signing in..." : "Sign in with Email"}
-          </button>
-        </form>
-
-        <div className="relative mb-6">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-border"></div>
-          </div>
-          <div className="relative flex justify-center text-sm">
-            <span className="px-2 bg-card text-muted-foreground">Or continue with</span>
-          </div>
+            NE
+          </Link>
+          <h1 className="mt-3 text-2xl font-black text-navy dark:text-foreground">
+            {SITE.name} CMS
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">Sign in to manage the newsroom</p>
         </div>
 
-        <button
-          onClick={handleGoogleLogin}
-          disabled={isLoading}
-          className="w-full bg-white text-navy border border-border hover:bg-gray-50 font-medium py-2 rounded-md transition-colors flex items-center justify-center gap-2 disabled:opacity-70"
-        >
-          <svg className="w-5 h-5" viewBox="0 0 24 24">
-            <path
-              fill="#4285F4"
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-            />
-            <path fill="none" d="M1 1h22v22H1z" />
-          </svg>
-          Sign in with Google
-        </button>
+        {signedInWithoutAccess ? (
+          <div className="space-y-4 text-sm">
+            <div className="bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 p-4 rounded-md">
+              You're signed in as <strong>{user.email}</strong>, but this account doesn't have CMS
+              access yet. Ask an admin to add this email under <em>Team</em>, then click “Check
+              again”.
+            </div>
+            <div className="flex gap-2">
+              <button
+                className={`${btnPrimary} flex-1`}
+                onClick={async () => {
+                  const r = await refreshRole();
+                  if (!r)
+                    setError(
+                      "Still no access. If an admin just added you, wait a minute and try again.",
+                    );
+                }}
+              >
+                Check again
+              </button>
+              <button className={`${btnSecondary} flex-1`} onClick={() => logout()}>
+                Use another account
+              </button>
+            </div>
+            {error && <p className="text-breaking">{error}</p>}
+          </div>
+        ) : (
+          <>
+            {error && (
+              <div
+                role="alert"
+                className="bg-destructive/10 text-destructive text-sm p-3 rounded-md mb-6"
+              >
+                {error}
+              </div>
+            )}
+            {notice && <div className="bg-muted text-sm p-3 rounded-md mb-6">{notice}</div>}
+
+            <button
+              onClick={googleLogin}
+              disabled={busy}
+              className={`${btnSecondary} w-full py-2.5`}
+            >
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                <path
+                  fill="#FFC107"
+                  d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"
+                />
+                <path
+                  fill="#FF3D00"
+                  d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+                />
+                <path
+                  fill="#4CAF50"
+                  d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"
+                />
+                <path
+                  fill="#1976D2"
+                  d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"
+                />
+              </svg>
+              Continue with Google
+            </button>
+
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase tracking-wider">
+                <span className="px-2 bg-card text-muted-foreground">or with email</span>
+              </div>
+            </div>
+
+            <form onSubmit={emailLogin} className="space-y-4">
+              <div>
+                <label htmlFor="login-email" className="block text-sm font-medium mb-1">
+                  Email
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div>
+                <div className="flex justify-between items-baseline mb-1">
+                  <label htmlFor="login-password" className="block text-sm font-medium">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={resetPassword}
+                    className="text-xs text-muted-foreground hover:text-breaking"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <input
+                  id="login-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <button type="submit" disabled={busy} className={`${btnPrimary} w-full py-2.5`}>
+                {busy && <Loader2 size={16} className="animate-spin" />} Sign in
+              </button>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,36 +1,78 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  Route,
+  RouterProvider,
+} from "react-router-dom";
 import { Layout } from "./components/Layout";
-import { Home } from "./routes/index";
-import { CategoryPage } from "./routes/category";
-import { StoryPage } from "./routes/story";
-import { SearchPage } from "./routes/search";
+import { FeedbackProvider, PageLoader } from "./components/ui";
 import { AuthProvider } from "./contexts/AuthContext";
-import { ProtectedRoute } from "./components/ProtectedRoute";
-import { CmsLogin } from "./routes/cms/login";
-import { CmsDashboard } from "./routes/cms/dashboard";
-import { CmsEditor } from "./routes/cms/editor";
+import { SiteProvider } from "./contexts/SiteContext";
+import { Home } from "./routes/index";
+import {
+  AuthorPage,
+  CategoryPage,
+  LatestPage,
+  OpinionPage,
+  SearchPage,
+  TrendingPage,
+} from "./routes/lists";
+import {
+  ContactPage,
+  ErrorBoundary,
+  NotFound,
+  StaticPage,
+  UnsubscribedPage,
+  VideosPage,
+} from "./routes/misc";
+import { PreviewPage, StoryPage } from "./routes/story";
+
+// The CMS (and its rich-text editor) is a separate download, only for staff.
+const CmsApp = lazy(() => import("./routes/cms/CmsApp"));
+
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="/" element={<Layout />}>
+        <Route index element={<Home />} />
+        <Route path="latest" element={<LatestPage />} />
+        <Route path="trending" element={<TrendingPage />} />
+        <Route path="opinion" element={<OpinionPage />} />
+        <Route path="videos" element={<VideosPage />} />
+        <Route path="category/:slug" element={<CategoryPage />} />
+        <Route path="story/:slug" element={<StoryPage />} />
+        <Route path="preview/:id" element={<PreviewPage />} />
+        <Route path="author/:id" element={<AuthorPage />} />
+        <Route path="search" element={<SearchPage />} />
+        <Route path="page/:slug" element={<StaticPage />} />
+        <Route path="contact" element={<ContactPage />} />
+        <Route path="newsletter/unsubscribed" element={<UnsubscribedPage />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+      <Route
+        path="/cms/*"
+        element={
+          <Suspense fallback={<PageLoader label="Loading CMS…" />}>
+            <CmsApp />
+          </Suspense>
+        }
+      />
+    </>,
+  ),
+);
 
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="category/:id" element={<CategoryPage />} />
-            <Route path="story/:slug" element={<StoryPage />} />
-            <Route path="search" element={<SearchPage />} />
-          </Route>
-          
-          <Route path="/cms/login" element={<CmsLogin />} />
-          
-          <Route element={<ProtectedRoute />}>
-            <Route path="/cms/dashboard" element={<CmsDashboard />} />
-            <Route path="/cms/editor/:id" element={<CmsEditor />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <SiteProvider>
+          <FeedbackProvider>
+            <RouterProvider router={router} />
+          </FeedbackProvider>
+        </SiteProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

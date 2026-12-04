@@ -1,2 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /cms
+Disallow: /preview/
+Disallow: /api/
+
+Sitemap: https://ne-time-digital.web.app/sitemap.xml
+Sitemap: https://ne-time-digital.web.app/news-sitemap.xml

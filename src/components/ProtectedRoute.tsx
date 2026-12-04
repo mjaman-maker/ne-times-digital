@@ -1,23 +1,31 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { Spinner } from "./ui";
 
-export function ProtectedRoute() {
-  const { user, isAdmin, loading } = useAuth();
+/** Guards CMS routes. Real enforcement is in the Firestore/Storage rules. */
+export function ProtectedRoute({ requireAdmin = false }: { requireAdmin?: boolean }) {
+  const { user, isStaff, isAdmin, loading, refreshRole } = useAuth();
+  const location = useLocation();
+  const [rechecked, setRechecked] = useState(false);
 
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center">Checking credentials...</div>;
+  // A role granted moments ago isn't in the cached token yet: refresh once.
+  useEffect(() => {
+    if (!loading && user && !isStaff && !rechecked) {
+      refreshRole().finally(() => setRechecked(true));
+    }
+  }, [loading, user, isStaff, rechecked, refreshRole]);
+
+  if (loading || (user && !isStaff && !rechecked)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Spinner label="Checking access…" />
+      </div>
+    );
   }
-
-  // If not authenticated, redirect to login
-  if (!user) {
-    return <Navigate to="/cms/login" replace />;
+  if (!user || !isStaff) {
+    return <Navigate to="/cms/login" replace state={{ from: location.pathname }} />;
   }
-
-  // If authenticated but not admin, redirect to home
-  if (!isAdmin) {
-    return <Navigate to="/" replace />;
-  }
-
-  // If authenticated and admin, render child routes
+  if (requireAdmin && !isAdmin) return <Navigate to="/cms" replace />;
   return <Outlet />;
 }
