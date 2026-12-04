@@ -21,7 +21,9 @@ export const settings = {
   tickerFallback: [],
 };
 
-const p = (...paras) => paras.map((x) => (x.startsWith("<") ? x : `<p>${x}</p>`)).join("");
+// Wrap plain lines in <p>; lines that already start with a block tag pass through.
+const p = (...paras) =>
+  paras.map((x) => (/^<(h[1-6]|ul|ol|p|blockquote)[ >]/.test(x) ? x : `<p>${x}</p>`)).join("");
 
 export const pages = {
   about: {
