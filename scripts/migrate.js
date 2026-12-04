@@ -1,15 +1,9 @@
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, addDoc, serverTimestamp } from "firebase/firestore";
-import * as dotenv from "dotenv";
-import { readFileSync } from "fs";
-
-// Load environment variables from .env or .env.local
+// Load environment variables from .env.local (built into Node >= 20.12)
 try {
-  const envConfig = dotenv.parse(readFileSync(".env.local"));
-  for (const k in envConfig) {
-    process.env[k] = envConfig[k];
-  }
-} catch (e) {
+  process.loadEnvFile(".env.local");
+} catch {
   console.log("Could not load .env.local, ensure variables are set.");
 }
 
